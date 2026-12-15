@@ -1,0 +1,9 @@
+﻿ModuleBookmarks0=
+ModuleBookmarks1=
+ModuleBreakpoints0=
+ModuleBreakpoints1=
+ModuleClosedNodes0=
+ModuleClosedNodes1=
+NavigationStack=Main,ParseSHAPValues,522,0,Main,DrawSHAPChart,540,0,Main,InitializeFeatureNames,99,0,Main,BtnPredict_Click,835,0,XGBoostSHAPModel,PredictAndExplain,607,0,XGBoostSHAPModel,GetClassName,642,0,Main,Activity_Pause,846,0,Main,RunSHAPValidation20,860,0,Main,Globals,44,0,Main,Activity_Create,68,2
+SelectedBuild=0
+VisibleModules=1

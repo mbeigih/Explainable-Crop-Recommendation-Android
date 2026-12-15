@@ -1,0 +1,944 @@
+﻿Build1=Default,b4a.example
+File1=Best_XGBoost_Crop_Model.json
+FileGroup1=Default Group
+Group=Default Group
+Library1=core
+Library2=json
+ManifestCode='This code will be applied to the manifest file during compilation.~\n~'You do not need to modify it in most cases.~\n~'See this link for for more information: https://www.b4x.com/forum/showthread.php?p=78136~\n~AddManifestText(~\n~<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34"/>~\n~<supports-screens android:largeScreens="true" ~\n~    android:normalScreens="true" ~\n~    android:smallScreens="true" ~\n~    android:anyDensity="true"/>)~\n~SetApplicationAttribute(android:icon, "@drawable/icon")~\n~SetApplicationAttribute(android:label, "$LABEL$")~\n~CreateResourceFromFile(Macro, Themes.LightTheme)~\n~'End of default text.~\n~
+Module1=XGBoostSHAPModel
+NumberOfFiles=1
+NumberOfLibraries=2
+NumberOfModules=1
+Version=13.3
+@EndOfDesignText@
+
+#Region Project Attributes
+    #ApplicationLabel: Crop AI
+    #VersionCode: 1
+    #VersionName: 1.0
+    #SupportedOrientations: portrait
+    #CanInstallToExternalStorage: False
+#End Region
+
+#Region Activity Attributes
+    #FullScreen: True
+    #IncludeTitle: True
+#End Region
+
+Sub Process_Globals
+	Private Const NF As Int = 7
+End Sub
+
+Sub Globals
+
+	Private Model As XGBoostSHAPModel
+	Private ModelReady As Boolean = False
+
+	Private SV As ScrollView
+
+	Private LblTitle As Label
+	Private LblStatus As Label
+	Private LblResult As Label
+	Private LblDetails As Label
+
+	Private BtnPredict As Button
+
+	Private Sliders(NF) As SeekBar
+	Private ValueLabels(NF) As Label
+	Private FeatureLabels(NF) As String
+
+	Private MinValues(NF) As Double
+	Private MaxValues(NF) As Double
+	Private Scales(NF) As Int
+	Private MinTicks(NF) As Int
+
+	Private CurrentValues(NF) As Double
+
+	Private ChartPanel As Panel
+	Private SHAPCanvas As Canvas
+
+	Private SHAPValues(NF) As Double
+	
+	Private SHAPModel As XGBoostSHAPModel
+
+End Sub
+
+
+'==================================================
+' ACTIVITY CREATE
+'==================================================
+
+Sub Activity_Create(FirstTime As Boolean)
+	
+	SHAPModel.Initialize
+
+	If SHAPModel.LoadModel Then
+		Log("XGBoost model loaded successfully.")
+		RunSHAPValidation20
+	Else
+		Log("ERROR: Model loading failed.")
+	End If
+	
+'	RunSHAPValidation20
+	
+
+	Activity.Color = Colors.White
+	Activity.Title = "Crop AI"
+
+	InitializeFeatureNames
+	InitializeFeatureRanges
+	CreateInterface
+
+	Model.Initialize
+
+	LblStatus.Text = "Loading XGBoost model..."
+
+	ModelReady = Model.LoadModel
+
+	If ModelReady Then
+
+		LblStatus.Text = "Model loaded successfully."
+		LblStatus.TextColor = Colors.RGB(0, 130, 60)
+
+		BtnPredict.Enabled = True
+
+	Else
+
+		LblStatus.Text = "Model loading failed. Check JSON file."
+		LblStatus.TextColor = Colors.Red
+
+		BtnPredict.Enabled = False
+
+		ToastMessageShow("Unable to load the model.", True)
+
+	End If
+
+End Sub
+
+
+'==================================================
+' FEATURE NAMES
+'==================================================
+
+Sub InitializeFeatureNames
+
+	FeatureLabels(0) = "Nitrogen"
+	FeatureLabels(1) = "Phosphorus"
+	FeatureLabels(2) = "Potassium"
+	FeatureLabels(3) = "Temperature"
+	FeatureLabels(4) = "Humidity"
+	FeatureLabels(5) = "Soil pH"
+	FeatureLabels(6) = "Rainfall"
+
+End Sub
+
+
+'==================================================
+' FEATURE RANGES
+'==================================================
+
+Sub InitializeFeatureRanges
+
+	MinValues(0) = 0
+	MinValues(1) = 5
+	MinValues(2) = 5
+	MinValues(3) = 8.825675
+	MinValues(4) = 14.258040
+	MinValues(5) = 3.504752
+	MinValues(6) = 20.211267
+
+	MaxValues(0) = 140
+	MaxValues(1) = 145
+	MaxValues(2) = 205
+	MaxValues(3) = 43.675493
+	MaxValues(4) = 99.981876
+	MaxValues(5) = 9.935091
+	MaxValues(6) = 298.560117
+
+	Scales(0) = 1
+	Scales(1) = 1
+	Scales(2) = 1
+
+	Scales(3) = 100
+	Scales(4) = 100
+	Scales(5) = 100
+	Scales(6) = 100
+
+	For i = 0 To NF - 1
+		MinTicks(i) = Round(MinValues(i) * Scales(i))
+	Next
+
+End Sub
+
+
+'==================================================
+' CREATE INTERFACE
+'==================================================
+
+Sub CreateInterface
+
+	SV.Initialize(Activity.Height)
+	Activity.AddView(SV, 0, 0, Activity.Width, Activity.Height)
+
+	Dim Y As Int = DipToCurrent(12)
+	Dim W As Int = SV.Width
+
+	' Title
+
+	LblTitle.Initialize("")
+	LblTitle.Text = "CROP RECOMMENDATION"
+	LblTitle.TextSize = 21
+	LblTitle.TextColor = Colors.RGB(25, 70, 120)
+	LblTitle.Gravity = Gravity.CENTER
+	LblTitle.Typeface = Typeface.DEFAULT_BOLD
+
+	SV.Panel.AddView(LblTitle, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(45))
+
+	Y = Y + DipToCurrent(52)
+
+	' Status
+
+	LblStatus.Initialize("")
+	LblStatus.Text = "Initializing..."
+	LblStatus.TextSize = 14
+	LblStatus.Gravity = Gravity.CENTER
+	LblStatus.TextColor = Colors.Gray
+
+	SV.Panel.AddView(LblStatus, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(30))
+
+	Y = Y + DipToCurrent(42)
+
+	' Input title
+
+	Dim SectionTitle As Label
+	SectionTitle.Initialize("")
+	SectionTitle.Text = "ADJUST INPUT FEATURES"
+	SectionTitle.TextSize = 16
+	SectionTitle.TextColor = Colors.RGB(30, 80, 130)
+	SectionTitle.Typeface = Typeface.DEFAULT_BOLD
+
+	SV.Panel.AddView(SectionTitle, _
+        DipToCurrent(15), Y, _
+        W - DipToCurrent(30), DipToCurrent(30))
+
+	Y = Y + DipToCurrent(35)
+
+	' Default values
+
+	CurrentValues(0) = 90
+	CurrentValues(1) = 42
+	CurrentValues(2) = 43
+	CurrentValues(3) = 20.8797
+	CurrentValues(4) = 82.0029
+	CurrentValues(5) = 6.5029
+	CurrentValues(6) = 202.9355
+
+	' Seven sliders
+
+	For i = 0 To NF - 1
+
+		Dim L As Label
+		L.Initialize("")
+
+		L.Text = FeatureLabels(i)
+		L.TextSize = 14
+		L.TextColor = Colors.RGB(35, 45, 60)
+		L.Gravity = Gravity.CENTER_VERTICAL
+		L.Typeface = Typeface.DEFAULT_BOLD
+
+		SV.Panel.AddView(L, _
+            DipToCurrent(15), Y, _
+            DipToCurrent(190), DipToCurrent(28))
+
+		Dim VL As Label
+		VL.Initialize("")
+
+		VL.TextSize = 14
+		VL.TextColor = Colors.RGB(25, 100, 170)
+		VL.Gravity = Gravity.CENTER_VERTICAL + Gravity.RIGHT
+		VL.Typeface = Typeface.DEFAULT_BOLD
+
+		ValueLabels(i) = VL
+
+		SV.Panel.AddView(VL, _
+            W - DipToCurrent(110), Y, _
+            DipToCurrent(95), DipToCurrent(28))
+
+		Dim SB As SeekBar
+		SB.Initialize("InputSlider")
+
+		SB.Tag = i
+
+		Dim MaxTick As Int
+		MaxTick = Round(MaxValues(i) * Scales(i))
+
+		SB.Max = MaxTick - MinTicks(i)
+
+		Dim InitialTick As Int
+		InitialTick = Round(CurrentValues(i) * Scales(i))
+
+		SB.Value = InitialTick - MinTicks(i)
+
+		Sliders(i) = SB
+
+		SV.Panel.AddView(SB, _
+            DipToCurrent(12), _
+            Y + DipToCurrent(28), _
+            W - DipToCurrent(24), _
+            DipToCurrent(38))
+
+		UpdateValueLabel(i)
+
+		Y = Y + DipToCurrent(75)
+
+	Next
+
+	Y = Y + DipToCurrent(8)
+
+	' Prediction button
+
+	BtnPredict.Initialize("BtnPredict")
+	BtnPredict.Text = "PREDICT AND EXPLAIN"
+	BtnPredict.TextSize = 16
+	BtnPredict.TextColor = Colors.White
+	BtnPredict.Color = Colors.RGB(30, 105, 175)
+	BtnPredict.Typeface = Typeface.DEFAULT_BOLD
+	BtnPredict.Enabled = False
+
+	SV.Panel.AddView(BtnPredict, _
+        DipToCurrent(15), Y, _
+        W - DipToCurrent(30), DipToCurrent(52))
+
+	Y = Y + DipToCurrent(65)
+
+	' Result title
+
+	Dim ResultTitle As Label
+	ResultTitle.Initialize("")
+
+	ResultTitle.Text = "PREDICTION RESULT"
+	ResultTitle.TextSize = 16
+	ResultTitle.TextColor = Colors.RGB(30, 80, 130)
+	ResultTitle.Typeface = Typeface.DEFAULT_BOLD
+
+	SV.Panel.AddView(ResultTitle, _
+        DipToCurrent(15), Y, _
+        W - DipToCurrent(30), DipToCurrent(30))
+
+	Y = Y + DipToCurrent(35)
+
+	' Prediction result
+
+	LblResult.Initialize("")
+	LblResult.Text = "Adjust the sliders and press Predict."
+	LblResult.TextSize = 15
+	LblResult.TextColor = Colors.RGB(30, 70, 110)
+	LblResult.Gravity = Gravity.CENTER
+	LblResult.Color = Colors.RGB(235, 243, 250)
+	LblResult.Typeface = Typeface.DEFAULT_BOLD
+
+	LblResult.Padding = Array As Int( _
+        DipToCurrent(10), DipToCurrent(8), _
+        DipToCurrent(10), DipToCurrent(8))
+
+	SV.Panel.AddView(LblResult, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(75))
+
+	Y = Y + DipToCurrent(85)
+
+	' Details
+
+	LblDetails.Initialize("")
+	LblDetails.Text = ""
+	LblDetails.TextSize = 12
+	LblDetails.TextColor = Colors.RGB(70, 80, 95)
+	LblDetails.Gravity = Gravity.LEFT
+	LblDetails.Color = Colors.RGB(248, 250, 253)
+
+	LblDetails.Padding = Array As Int( _
+        DipToCurrent(10), DipToCurrent(8), _
+        DipToCurrent(10), DipToCurrent(8))
+
+	SV.Panel.AddView(LblDetails, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(65))
+
+	Y = Y + DipToCurrent(75)
+
+	' SHAP chart title
+
+	Dim ChartTitle As Label
+	ChartTitle.Initialize("")
+
+	ChartTitle.Text = "SHAP FEATURE CONTRIBUTIONS"
+	ChartTitle.TextSize = 16
+	ChartTitle.TextColor = Colors.RGB(30, 80, 130)
+	ChartTitle.Typeface = Typeface.DEFAULT_BOLD
+
+	SV.Panel.AddView(ChartTitle, _
+        DipToCurrent(15), Y, _
+        W - DipToCurrent(30), DipToCurrent(30))
+
+	Y = Y + DipToCurrent(35)
+
+	' Chart panel
+
+	ChartPanel.Initialize("")
+	ChartPanel.Color = Colors.RGB(248, 250, 253)
+
+	SV.Panel.AddView(ChartPanel, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(390))
+
+	Y = Y + DipToCurrent(405)
+
+	' Legend
+
+	Dim Legend As Label
+	Legend.Initialize("")
+
+	Legend.Text = "GREEN: Positive     RED: Negative"
+	Legend.TextSize = 11
+	Legend.TextColor = Colors.Gray
+	Legend.Gravity = Gravity.CENTER
+
+	SV.Panel.AddView(Legend, _
+        DipToCurrent(10), Y, _
+        W - DipToCurrent(20), DipToCurrent(30))
+
+	Y = Y + DipToCurrent(40)
+
+	SV.Panel.Height = Y
+
+End Sub
+
+
+'==================================================
+' SLIDER EVENT
+'==================================================
+
+Sub InputSlider_ValueChanged (Value As Int, UserChanged As Boolean)
+
+	Dim SB As SeekBar = Sender
+	Dim Index As Int = SB.Tag
+
+	CurrentValues(Index) = _
+        (MinTicks(Index) + Value) / Scales(Index)
+
+	UpdateValueLabel(Index)
+
+End Sub
+
+
+'==================================================
+' UPDATE VALUE LABEL
+'==================================================
+
+Sub UpdateValueLabel(Index As Int)
+
+	If Scales(Index) = 1 Then
+
+		ValueLabels(Index).Text = _
+            NumberFormat2(CurrentValues(Index), 1, 0, 0, False)
+
+	Else
+
+		ValueLabels(Index).Text = _
+            NumberFormat2(CurrentValues(Index), 1, 2, 2, False)
+
+	End If
+
+End Sub
+
+
+'==================================================
+' EXTRACT REPORT FIELD
+'==================================================
+
+Sub ExtractReportField(Report As String, FieldName As String) As String
+
+	Dim Lines() As String
+	Lines = Regex.Split(CRLF, Report)
+
+	For i = 0 To Lines.Length - 1
+
+		Dim LineText As String
+		LineText = Lines(i).Trim
+
+		If LineText.StartsWith(FieldName) Then
+
+			Return LineText.SubString(FieldName.Length).Trim
+
+		End If
+
+	Next
+
+	Return ""
+
+End Sub
+
+
+'==================================================
+' ROBUST SHAP PARSER
+'
+' Compatible with:
+' N = 90.000000  |  SHAP = 1.13866003
+'
+' Also works with different spaces.
+'==================================================
+
+
+Sub ParseSHAPValues(Report As String) As Boolean
+
+	Dim Lines() As String
+	Lines = Regex.Split(CRLF, Report)
+
+	Dim Count As Int = 0
+
+	For i = 0 To Lines.Length - 1
+
+		Dim LineText As String
+		LineText = Lines(i).Trim
+
+		' Find only lines containing SHAP
+
+		If LineText.Contains("SHAP") Then
+
+			' Find SHAP keyword first
+
+			Dim SHAPPosition As Int
+			SHAPPosition = LineText.IndexOf("SHAP")
+
+			' Find equal sign AFTER SHAP keyword
+
+			Dim EqualPosition As Int
+			EqualPosition = LineText.IndexOf2("=", SHAPPosition)
+
+			If EqualPosition >= 0 Then
+
+				Dim ValueText As String
+				ValueText = LineText.SubString(EqualPosition + 1).Trim
+
+				' Remove possible additional text
+
+				Dim SpacePosition As Int
+				SpacePosition = ValueText.IndexOf(" ")
+
+				If SpacePosition >= 0 Then
+					ValueText = ValueText.SubString2(0, SpacePosition).Trim
+				End If
+
+				If IsNumber(ValueText) Then
+
+					If Count < NF Then
+
+						SHAPValues(Count) = ValueText
+
+						Log(FeatureLabels(Count) & _
+                            " SHAP = " & SHAPValues(Count))
+
+						Count = Count + 1
+
+					End If
+
+				End If
+
+			End If
+
+		End If
+
+	Next
+
+	Log("Total SHAP values extracted: " & Count)
+
+	Return Count = NF
+
+End Sub
+
+
+'==================================================
+' DRAW SHAP BAR CHART
+'==================================================
+
+Sub DrawSHAPChart
+
+	SHAPCanvas.Initialize(ChartPanel)
+
+	Dim CW As Int = ChartPanel.Width
+
+	SHAPCanvas.DrawColor(Colors.RGB(248, 250, 253))
+
+	' Maximum absolute SHAP value
+
+	Dim MaxAbs As Double = 0
+
+	For i = 0 To NF - 1
+
+		If Abs(SHAPValues(i)) > MaxAbs Then
+			MaxAbs = Abs(SHAPValues(i))
+		End If
+
+	Next
+
+	If MaxAbs = 0 Then MaxAbs = 0.000001
+
+	Dim CenterX As Int
+	CenterX = CW / 2
+
+	Dim HalfWidth As Int
+	HalfWidth = CenterX - DipToCurrent(20)
+
+	Dim TopY As Int
+	TopY = DipToCurrent(45)
+
+	Dim RowHeight As Int
+	RowHeight = DipToCurrent(46)
+
+	' Chart headings
+
+	SHAPCanvas.DrawText( _
+        "NEGATIVE", _
+        DipToCurrent(12), _
+        DipToCurrent(25), _
+        Typeface.DEFAULT_BOLD, _
+        DipToCurrent(10), _
+        Colors.RGB(210, 70, 70), _
+        "LEFT")
+
+	SHAPCanvas.DrawText( _
+        "POSITIVE", _
+        CW - DipToCurrent(12), _
+        DipToCurrent(25), _
+        Typeface.DEFAULT_BOLD, _
+        DipToCurrent(10), _
+        Colors.RGB(20, 145, 80), _
+        "RIGHT")
+
+	' Zero axis
+
+	SHAPCanvas.DrawLine( _
+        CenterX, _
+        TopY, _
+        CenterX, _
+        TopY + NF * RowHeight, _
+        Colors.DarkGray, _
+        DipToCurrent(1))
+
+	' Draw each feature
+
+	For i = 0 To NF - 1
+
+		Dim BarY As Int
+		BarY = TopY + i * RowHeight
+
+		Dim V As Double
+		V = SHAPValues(i)
+
+		' Feature name
+
+		SHAPCanvas.DrawText( _
+            FeatureLabels(i), _
+            DipToCurrent(12), _
+            BarY + DipToCurrent(13), _
+            Typeface.DEFAULT_BOLD, _
+            DipToCurrent(10), _
+            Colors.RGB(40, 50, 65), _
+            "LEFT")
+
+		' SHAP numerical value
+
+		Dim ValueText As String
+
+		If V >= 0 Then
+			ValueText = "+" & NumberFormat2(V, 1, 4, 4, False)
+		Else
+			ValueText = NumberFormat2(V, 1, 4, 4, False)
+		End If
+
+		SHAPCanvas.DrawText( _
+            ValueText, _
+            CW - DipToCurrent(12), _
+            BarY + DipToCurrent(13), _
+            Typeface.DEFAULT_BOLD, _
+            DipToCurrent(10), _
+            Colors.RGB(50, 60, 75), _
+            "RIGHT")
+
+		' Bar width
+
+		Dim BarWidth As Int
+		BarWidth = Abs(V) / MaxAbs * (HalfWidth - DipToCurrent(5))
+
+		Dim BarLeft As Int
+		Dim BarRight As Int
+
+		If V >= 0 Then
+
+			BarLeft = CenterX
+			BarRight = CenterX + BarWidth
+
+		Else
+
+			BarLeft = CenterX - BarWidth
+			BarRight = CenterX
+
+		End If
+
+		' Bar color
+
+		Dim BarColor As Int
+
+		If V >= 0 Then
+			BarColor = Colors.RGB(35, 160, 95)
+		Else
+			BarColor = Colors.RGB(220, 75, 75)
+		End If
+
+		' Draw bar
+
+		Dim R As Rect
+		R.Initialize( _
+            BarLeft, _
+            BarY + DipToCurrent(19), _
+            BarRight, _
+            BarY + DipToCurrent(32))
+
+		SHAPCanvas.DrawRect(R, BarColor, True, 0)
+
+		' Separator
+
+		If i < NF - 1 Then
+
+			SHAPCanvas.DrawLine( _
+                DipToCurrent(10), _
+                BarY + DipToCurrent(40), _
+                CW - DipToCurrent(10), _
+                BarY + DipToCurrent(40), _
+                Colors.RGB(225, 230, 235), _
+                DipToCurrent(1))
+
+		End If
+
+	Next
+
+End Sub
+
+
+'==================================================
+' PREDICTION AND SHAP
+'==================================================
+
+Sub BtnPredict_Click
+
+	If ModelReady = False Then
+
+		ToastMessageShow("The model is not loaded.", True)
+		Return
+
+	End If
+
+	Try
+
+		' Read current input values
+
+		Dim X(NF) As Double
+
+		For i = 0 To NF - 1
+			X(i) = CurrentValues(i)
+		Next
+
+		BtnPredict.Enabled = False
+		BtnPredict.Text = "CALCULATING..."
+
+		LblResult.Text = "Calculating prediction and SHAP values..."
+		LblDetails.Text = ""
+
+		' Call original model class
+
+		Dim Report As String
+
+		Report = Model.PredictAndExplain( _
+            X(0), _
+            X(1), _
+            X(2), _
+            X(3), _
+            X(4), _
+            X(5), _
+            X(6))
+
+		Log("================================")
+		Log("MODEL REPORT:")
+		Log(Report)
+		Log("================================")
+
+		' Check model errors
+
+		If Report.StartsWith("Prediction error:") Or _
+           Report.StartsWith("ERROR:") Then
+
+			LblResult.Text = Report
+
+			LblStatus.Text = "Prediction failed."
+			LblStatus.TextColor = Colors.Red
+
+		Else
+
+			' Extract prediction information
+
+			Dim CropName As String
+			CropName = ExtractReportField(Report, "PREDICTED CROP:")
+
+			Dim Probability As String
+			Probability = ExtractReportField(Report, "PROBABILITY:")
+
+			Dim BaseValue As String
+			BaseValue = ExtractReportField(Report, "BASE VALUE:")
+
+			Dim FinalOutput As String
+			FinalOutput = ExtractReportField(Report, "FINAL RAW OUTPUT:")
+
+			' Extract SHAP values
+
+			If ParseSHAPValues(Report) = False Then
+
+				LblResult.Text = "SHAP extraction failed."
+
+				LblDetails.Text = _
+                    "Expected 7 SHAP values but found fewer." & CRLF & _
+                    "Check the Log output for the model report."
+
+				LblStatus.Text = "SHAP parsing failed."
+				LblStatus.TextColor = Colors.Red
+
+			Else
+
+				' Display crop prediction
+
+				LblResult.Text = _
+                    "RECOMMENDED CROP: " & CropName & CRLF & _
+                    "PROBABILITY: " & Probability
+
+				' Display model values
+
+				LblDetails.Text = _
+                    "BASE VALUE: " & BaseValue & CRLF & _
+                    "FINAL RAW OUTPUT: " & FinalOutput
+
+				' Draw SHAP chart
+
+				DrawSHAPChart
+
+				LblStatus.Text = "Prediction completed successfully."
+				LblStatus.TextColor = Colors.RGB(0, 130, 60)
+
+			End If
+
+		End If
+
+	Catch
+
+		LblResult.Text = _
+            "Application error: " & LastException.Message
+
+		LblStatus.Text = "An error occurred."
+		LblStatus.TextColor = Colors.Red
+
+		Log(LastException)
+
+	End Try
+
+	BtnPredict.Text = "PREDICT AND EXPLAIN"
+	BtnPredict.Enabled = ModelReady
+
+End Sub
+
+
+'==================================================
+' ACTIVITY EVENTS
+'==================================================
+
+Sub Activity_Resume
+
+End Sub
+
+
+Sub Activity_Pause (UserClosed As Boolean)
+
+End Sub
+
+Sub RunSHAPValidation20
+
+	Log("========================================")
+	Log("B4A SHAP VALIDATION - 20 SAMPLES")
+	Log("========================================")
+
+	' Paste the 20 generated calls from Python here.
+	' Replace XGBoostSHAPModel with SHAPModel if necessary.
+	Log("SAMPLE 1" )
+	Log(SHAPModel.PredictAndExplain(8, 26, 36, 18.78359608, 87.4024767, 6.804781106, 102.5184759))
+
+	Log("SAMPLE 2" )
+	Log(SHAPModel.PredictAndExplain(84, 27, 29, 23.32293161, 53.00366334, 7.167092586, 168.2644287))
+
+	Log("SAMPLE 3" )
+	Log(SHAPModel.PredictAndExplain(99, 70, 46, 26.59580783, 82.99556744, 5.727469947, 100.5123341))
+
+	Log("SAMPLE 4" )
+	Log(SHAPModel.PredictAndExplain(90, 14, 52, 24.84740848, 89.20454622, 6.391858432, 59.67927244))
+
+	Log("SAMPLE 5" )
+	Log(SHAPModel.PredictAndExplain(36, 29, 13, 20.68185224, 90.91510525, 7.829507245, 109.7513927))
+
+	Log("SAMPLE 6" )
+	Log(SHAPModel.PredictAndExplain(69, 60, 54, 36.32268069, 93.06134398, 6.98992719, 141.1736926))
+
+	Log("SAMPLE 7" )
+	Log(SHAPModel.PredictAndExplain(35, 131, 203, 22.42776057, 93.91722423, 5.893490899, 102.7230739))
+
+	Log("SAMPLE 8" )
+	Log(SHAPModel.PredictAndExplain(13, 61, 24, 18.29783597, 69.6897615, 7.629910253, 49.39111479))
+
+	Log("SAMPLE 9" )
+	Log(SHAPModel.PredictAndExplain(110, 25, 54, 28.91105641, 90.78413842, 6.425930938, 23.44398467))
+
+	Log("SAMPLE 10" )
+	Log(SHAPModel.PredictAndExplain(140, 45, 15, 25.5308271, 80.04662756, 5.801047545, 99.39557151))
+
+	Log("SAMPLE 11" )
+	Log(SHAPModel.PredictAndExplain(62, 52, 16, 22.27526694, 58.84015925, 6.967057762, 63.87020584))
+
+	Log("SAMPLE 12" )
+	Log(SHAPModel.PredictAndExplain(87, 28, 35, 26.5602777, 57.1621814, 6.759211911, 152.0616227))
+
+	Log("SAMPLE 13" )
+	Log(SHAPModel.PredictAndExplain(20, 29, 10, 29.07412717, 93.27189064, 7.36549204, 100.7896871))
+
+	Log("SAMPLE 14" )
+	Log(SHAPModel.PredictAndExplain(27, 139, 205, 22.48403042, 93.40819246, 5.772179946, 105.5473627))
+
+	Log("SAMPLE 15" )
+	Log(SHAPModel.PredictAndExplain(101, 31, 26, 26.70897548, 69.71184111, 6.861235184, 158.8608887))
+
+	Log("SAMPLE 16" )
+	Log(SHAPModel.PredictAndExplain(60, 51, 36, 22.69657794, 82.81088865, 6.028321558, 256.9964761))
+
+	Log("SAMPLE 17" )
+	Log(SHAPModel.PredictAndExplain(120, 7, 47, 24.24782473, 83.03687902, 6.653867608, 54.7657624))
+
+	Log("SAMPLE 18" )
+	Log(SHAPModel.PredictAndExplain(18, 19, 27, 27.75518664, 52.34605806, 4.772385986, 94.11213345))
+
+	Log("SAMPLE 19" )
+	Log(SHAPModel.PredictAndExplain(26, 63, 17, 29.87854588, 65.73085206, 6.950300686, 44.95654782))
+
+	Log("SAMPLE 20" )
+	Log(SHAPModel.PredictAndExplain(117, 26, 30, 27.92374437, 67.96910852, 7.079850922, 115.2325531))
+
+
+
+End Sub
